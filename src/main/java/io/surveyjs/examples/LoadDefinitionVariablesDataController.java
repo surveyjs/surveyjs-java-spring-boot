@@ -55,16 +55,14 @@ public class LoadDefinitionVariablesDataController {
     }
 
     // #region sjs:load-definition-variables-data.server
-    // Option A: Embed the schema and user variables in the HTML response
     @GetMapping("/claim")
     public String claimPage(@AuthenticationPrincipal User user, Model model) throws IOException {
         model.addAttribute("formDefinition", json.readTree(Files.readString(DEFINITION)));
         model.addAttribute("formVariables", Variables.of(user));
-        // The template writes both with th:inline="javascript", which escapes them for an inline <script>
+        // Use Thymeleaf's th:inline="javascript" in the template to embed the schema and variables
         return pages.render("load-definition-variables-data", model.addAttribute("optionA", true));
     }
 
-    // Option B: Return the definition, variables, and previous answers in one response
     @GetMapping("/api/forms/{id}")
     @ResponseBody
     public FormAnswer loadForm(@PathVariable String id, @RequestParam(required = false) Long record, @AuthenticationPrincipal User user) {
@@ -72,11 +70,12 @@ public class LoadDefinitionVariablesDataController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown form"));
         Optional<JsonNode> saved = jdbc.sql("SELECT data FROM responses WHERE id = ?" + (id.equals("claim-request") ? " AND form_id = 'claim'" : ""))
                 .param(record).query(String.class).optional().map(json::readTree);
-        if (id.equals("claim-request")) {   // only the signed-in customer's own claims
-            // H2 can't query inside JSON text, so the owner check reads the document
+        // Look a claim request up among the signed-in customer's own claims only
+        if (id.equals("claim-request")) {
             saved = saved.filter(data -> user != null && user.email().equals(data.path("customer_email").asString(null)));
         }
-        return new FormAnswer(json.readTree(form), Variables.of(user), saved.orElse(json.createObjectNode()));   // {} without a record
+        // Return an empty JSON object when there are no saved answers
+        return new FormAnswer(json.readTree(form), Variables.of(user), saved.orElse(json.createObjectNode()));
     }
     // #endregion
 }

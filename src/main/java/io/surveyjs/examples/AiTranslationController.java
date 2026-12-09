@@ -35,20 +35,20 @@ public class AiTranslationController {
     }
 
     // #region sjs:ai-translation.server
-    // POST /api/translate — strings in, translated strings out (same order); nothing goes to SurveyJS
     @PostMapping("/api/translate")
     public JsonNode translate(@RequestBody TranslateRequest body) {
         if (settings.aiApiKey() == null) {
             throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Set AI_API_KEY to enable translation");
         }
 
-        JsonNode translated = ai.translate(body.strings(), body.from(), body.to());   // any OpenAI-compatible provider
+        // Call the translation provider using the server's configured API key
+        JsonNode translated = ai.translate(body.strings(), body.from(), body.to());
         if (translated == null || !translated.isArray() || translated.size() != body.strings().size()
                 || !translated.valueStream().allMatch(JsonNode::isString)) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The AI provider returned an unexpected answer");
         }
 
-        return translated;   // what options.callback() takes
+        return translated;
     }
     // #endregion
 }

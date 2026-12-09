@@ -49,6 +49,12 @@ public class SurveyJsService {
             }
         }
 
+        /** The service's error code, the "error" text of a JSON body (INVALID_DOCUMENT), or "" when it has none. */
+        public String error() {
+            JsonNode body = json();
+            return body == null ? "" : body.path("error").asString("");
+        }
+
         /** Whether the Content-Type is this media type (parameters such as charset aside). */
         public boolean hasContentType(String type) {
             return contentType != null && contentType.toLowerCase().startsWith(type);

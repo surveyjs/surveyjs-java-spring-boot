@@ -29,7 +29,6 @@ public class AsyncFunctionsController {
     }
 
     // #region sjs:async-functions.server
-    // GET /api/customers/exists?email= — answers emailExists()
     @GetMapping("/api/customers/exists")
     public Map<String, Boolean> customerExists(@RequestParam(defaultValue = "") String email) {
         boolean exists = jdbc.sql("SELECT COUNT(*) FROM customers WHERE email = ?")
@@ -37,14 +36,14 @@ public class AsyncFunctionsController {
         return Map.of("exists", exists);
     }
 
-    // GET /api/shipping?postcode= — answers shippingCost(): the longest matching postcode prefix wins,
-    // { "price": null } when none matches (the form shows "We don't deliver to this postcode yet")
     @GetMapping("/api/shipping")
     public Price shipping(@RequestParam(defaultValue = "") String postcode) {
         String code = postcode.replace(" ", "").toUpperCase(Locale.ROOT);
+        // Require a complete postcode in the supported German or UK format
         if (!POSTCODE.matcher(code).matches()) {
             return new Price(null);
         }
+        // Choose the most specific rate using the longest matching prefix
         return new Price(jdbc.sql("SELECT price FROM shipping_rates WHERE ? LIKE postcode_prefix || '%'"
                         + " ORDER BY LENGTH(postcode_prefix) DESC LIMIT 1")
                 .param(code).query(Double.class).optional().orElse(null));

@@ -43,7 +43,7 @@ class PagesTest extends TestSupport {
 
     static final JsonNode MANIFEST = json(read("surveyjs-integration.json"));
     static final List<String> START_OVER = List.of("save-response", "load-definition-variables-data", "resume-progress", "store-files",
-            "choices-from-web", "async-functions", "relational-storage", "validate-response", "extract-from-paper");
+            "choices-from-web", "async-functions", "relational-storage", "records-edit", "validate-response", "extract-from-paper");
     static final List<String> PANEL_IDS = List.of("side-panel", "panel-toggle", "main-tabs", "panel-demo", "panel-code", "request-row",
             "stored-section", "note", "page-header", "panel-close", "panel-tabs", "hood", "panel-description", "try", "panel-requests",
             "readouts", "notes", "show-demo-requests", "clear-requests", "requests-empty", "requests", "panel-stored", "stored-updated",
@@ -91,7 +91,7 @@ class PagesTest extends TestSupport {
 
     @Test
     void everyExampleAndClaimRenderWithTheirModuleTheImportMapAndThePageConfig() throws Exception {
-        assertThat(steps()).hasSize(18);
+        assertThat(steps()).hasSize(21);
         String version = MANIFEST.get("surveyjsVersion").asString();
         List<String[]> pages = new ArrayList<>();
         for (JsonNode step : steps()) {
@@ -168,6 +168,7 @@ class PagesTest extends TestSupport {
     void theCatalogAndThePdfLoadingPage() throws Exception {
         String catalog = html("/");
         assertThat(catalog).contains("<title>Java Backend Integration with Spring Boot · SurveyJS</title>");
+        assertThat(catalog).contains("/shared/ui/images/icon-table.svg");   // the fifth hero card: Work with Records
         assertThat(catalog).contains("Step-by-Step Java Backend Integration with Spring Boot");
         assertThat(count(catalog, "rel=\"preload\" as=\"font\"")).isEqualTo(4);
         assertThat(html("/examples/server-pdf/loading")).contains("Generating the PDF...");

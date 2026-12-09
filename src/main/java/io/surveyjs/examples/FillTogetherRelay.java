@@ -62,16 +62,14 @@ public class FillTogetherRelay extends TextWebSocketHandler implements Handshake
     }
 
     // #region sjs:fill-together.server
-    // The relay runs in this app's process, on its port, and relays JSON: it never parses the definition
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler handler,
                                    Map<String, Object> attributes) {
         String recordId = request.getURI().getPath().substring("/ws/rooms/".length());
-        // Spring Security's filter chain ran on the upgrade request: the demo_user cookie stands in for your real session check
         User user = request.getPrincipal() instanceof Authentication auth && auth.getPrincipal() instanceof User u ? u : null;
         String roomKey = roomKeys.forId(recordId);
         if (!RECORD_ID.matcher(recordId).matches() || user == null || roomKey == null) {
-            response.setStatusCode(HttpStatus.FORBIDDEN);   // the browser sees a refused handshake
+            response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
         }
         attributes.putAll(Map.of("user", user, "recordId", recordId, "roomKey", roomKey));
@@ -81,13 +79,14 @@ public class FillTogetherRelay extends TextWebSocketHandler implements Handshake
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         User user = (User) session.getAttributes().get("user");
-        FillRoom room = rooms.join(roomKey(session), () -> seed((String) session.getAttributes().get("recordId")));   // definition + saved answers
+        // Start each new room with the form schema and saved answers
+        FillRoom room = rooms.join(roomKey(session), () -> seed((String) session.getAttributes().get("recordId")));
         room.lock().lock();
         try {
             Participant client = room.add(session, Participant.displayName(session, user.name()));
             client.send(Participant.message("type", "init", "clientId", client.id(), "name", client.name(), "colorIndex", room.colorIndex(client),
                     "seed", room.seed(), "values", room.values(), "peers", room.roster(client),
-                    "sessionId", room.sessionId(), "responseId", room.responseId()));   // init first
+                    "sessionId", room.sessionId(), "responseId", room.responseId()));
         } finally {
             room.lock().unlock();
         }
@@ -95,7 +94,7 @@ public class FillTogetherRelay extends TextWebSocketHandler implements Handshake
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) {
-        JsonNode message = parse(text.getPayload());   // objects stay objects: {} is relayed as {}
+        JsonNode message = parse(text.getPayload());
         FillRoom room = rooms.room(roomKey(session));
         Participant client = Participant.of(session);
         switch (message.path("type").asString("")) {
@@ -105,33 +104,34 @@ public class FillTogetherRelay extends TextWebSocketHandler implements Handshake
                 }
             }
             case "value" -> {
-                if (message.path("key").isString()) {   // last write wins; ignored once the room's response is saved
+                if (message.path("key").isString()) {
                     room.value(client, message.get("key").asString(), message.path("value").isMissingNode() ? null : message.get("value"));
                 }
             }
             case "presence" -> {
-                if (message.hasNonNull("state") && text.getPayloadLength() <= 4096) {   // stamp identity, relay
+                if (message.hasNonNull("state") && text.getPayloadLength() <= 4096) {
                     room.presence(client, message.get("state"), !message.path("retain").isBoolean() || message.get("retain").asBoolean());
                 }
             }
-            default -> { }   // unknown types: ignore
+            default -> { }
         }
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        rooms.leave(roomKey(session), Participant.of(session));   // peer-left to the others; the room is dropped 2 s after the last leaves
+        // Give participants time to reconnect
+        rooms.leave(roomKey(session), Participant.of(session));
     }
     // #endregion
 
     // #region sjs:fill-together.complete
-    // Save once per room session and send the same confirmation to every participant
+    // Save one response per room session and send its ID to every participant
     private void complete(FillRoom room, Participant sender, ObjectNode data) {
-        room.lock().lock();   // two completes at once: the second waits, then finds the saved id
+        room.lock().lock();
         try {
             if (room.responseId() == null) {
                 try {
-                    room.saved(storedJson.insertResponse("job-sheet", data), data);   // as save-response stores it
+                    room.saved(storedJson.insertResponse("job-sheet", data), data);
                 } catch (RuntimeException e) {
                     log.error("fill-together: couldn't save the job sheet", e);
                     sender.send(Participant.message("type", "save-error", "error", "Couldn't save the job sheet. Please try again."));

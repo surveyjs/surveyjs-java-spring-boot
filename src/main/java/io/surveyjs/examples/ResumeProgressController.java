@@ -32,7 +32,7 @@ public class ResumeProgressController {
     }
 
     // #region sjs:resume-progress.server
-    // Return the current user's saved answers and UI state, or null when there is no draft
+    // Return JSON null when the user has no saved progress for this form
     @GetMapping("/api/progress/{formId}")
     public ResponseEntity<String> loadProgress(@PathVariable String formId, @AuthenticationPrincipal User user) {
         if (user == null) {
@@ -40,23 +40,22 @@ public class ResumeProgressController {
         }
         String draft = jdbc.sql("SELECT json FROM progress WHERE key = ?").param(user.id() + ":" + formId)
                 .query(String.class).optional().orElse("null");
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(draft);   // as stored, or the JSON text null
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(draft);
     }
 
-    // Store progress under a key containing both the user ID and form ID
+    // Keep a separate draft for each user and form
     @PutMapping("/api/progress/{formId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void saveProgress(@PathVariable String formId, @RequestBody JsonNode body, @AuthenticationPrincipal User user) {
         if (user == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign in to save progress");
         }
-        // A JsonNode, not a DTO: { data, uiState } is stored as it arrived, {} stays {}
+        // Decode the raw body so that empty JSON objects stay objects
         storedJson.put("progress", user.id() + ":" + formId, body);
     }
     // #endregion
 
     // #region sjs:resume-progress.delete
-    // Remove only the current user's draft
     @DeleteMapping("/api/progress/{formId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void clearProgress(@PathVariable String formId, @AuthenticationPrincipal User user) {

@@ -28,16 +28,15 @@ public class SaveResponseController {
     }
 
     // #region sjs:save-response.server
-    // POST /api/responses: Store submitted answers as one JSON document
     @PostMapping("/api/responses")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Integer> saveResponse(@RequestBody JsonNode body) {
-        // A JsonNode, not a DTO: binding to a class would drop unknown keys and coerce values in the answers
+        // Decode the raw body so that empty JSON objects stay objects
         if (!body.path("formId").isString() || !body.has("data")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected { formId, data }");
         }
 
-        int id = storedJson.insertResponse(body.get("formId").asString(), body.get("data"));   // stored as it arrived: {} stays {}, 1.0 stays 1.0
+        int id = storedJson.insertResponse(body.get("formId").asString(), body.get("data"));
 
         return Map.of("id", id);
     }

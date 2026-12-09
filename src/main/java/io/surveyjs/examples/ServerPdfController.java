@@ -44,19 +44,19 @@ public class ServerPdfController {
     }
 
     // #region sjs:server-pdf.server
-    // GET /api/claims/{id}/pdf — ask the SurveyJS service for the filled form and pass the PDF through
     @GetMapping("/api/claims/{id:\\d+}/pdf")
     public ResponseEntity<byte[]> claimPdf(@PathVariable long id) throws IOException {
         Claim claim = jdbc.sql("SELECT definition_version, data FROM responses WHERE form_id = 'claim' AND id = ?").param(id)
                 .query(Claim.class).optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown claim"));
-        String definition = switch (claim.definitionVersion()) {   // use the schema version recorded with the response
+        // Use the schema version recorded with the response when available
+        String definition = switch (claim.definitionVersion()) {
             case "v1", "v2" -> Files.readString(DEFINITIONS.resolve("relational-storage." + claim.definitionVersion() + ".json"));
             case null -> jdbc.sql("SELECT json FROM forms WHERE key = 'claim'").query(String.class).single();
             default -> throw new ResponseStatusException(HttpStatus.CONFLICT, "The schema version for this claim is unavailable");
         };
 
         ServiceAnswer pdf = surveyjs.post("/pdf", Map.of("schema", json.readTree(definition), "response", json.readTree(claim.data())), Duration.ofSeconds(60));
-        if (pdf.status() != 200 || !pdf.hasContentType("application/pdf") || !pdf.startsWith("%PDF-")) {   // a 200 alone isn't a PDF
+        if (pdf.status() != 200 || !pdf.hasContentType("application/pdf") || !pdf.startsWith("%PDF-")) {
             throw surveyjs.unexpected("/pdf", pdf);
         }
 

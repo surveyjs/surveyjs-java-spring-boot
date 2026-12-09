@@ -41,27 +41,28 @@ public class ValidateResponseController {
     }
 
     // #region sjs:validate-response.server
-    // POST /api/responses — ask the SurveyJS service to validate, then store as usual
     @PostMapping("/api/responses")
     public ResponseEntity<Map<String, Object>> saveValidatedResponse(@RequestBody JsonNode body) {
-        // A JsonNode, not a DTO: the stored answers keep every key, {} and 1.0 (see Save Responses)
+        // Decode the raw body so that empty JSON objects stay objects
         if (!body.path("formId").isString() || !body.path("data").isObject()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected { formId, data } with an answers object");
         }
+        // Validate against the stored form schema
         String form = jdbc.sql("SELECT json FROM forms WHERE key = ?").param(body.get("formId").asString()).query(String.class).optional()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown form"));
         ServiceAnswer check = surveyjs.post("/response", Map.of("schema", json.readTree(form), "response", body.get("data")), Duration.ofSeconds(10));
-        JsonNode answer = check.json();   // null when it isn't JSON: fails closed below
+        JsonNode answer = check.json();
         if (check.status() == 422 && answer != null && answer.has("errors")) {
-            if (answer.has("warnings")) {   // the stored definition itself has errors
+            if (answer.has("warnings")) {
                 throw surveyjs.unexpected("/response", check, "The stored definition has errors");
             }
-            return ResponseEntity.badRequest().body(Map.of("errors", answer.get("errors")));   // the answers don't fit the definition
+            return ResponseEntity.badRequest().body(Map.of("errors", answer.get("errors")));
         }
-        if (check.status() != 200 || !(answer instanceof ObjectNode valid && valid.isEmpty())) {   // fail closed: only exactly {} means valid
+        // An empty JSON object is the validator's success result
+        if (check.status() != 200 || !(answer instanceof ObjectNode valid && valid.isEmpty())) {
             throw surveyjs.unexpected("/response", check);
         }
-        int id = storedJson.insertResponse(body.get("formId").asString(), body.get("data"));   // stored as it arrived: 1.0 stays 1.0
+        int id = storedJson.insertResponse(body.get("formId").asString(), body.get("data"));
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id));
     }
     // #endregion

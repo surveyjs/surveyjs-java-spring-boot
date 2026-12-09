@@ -1,0 +1,16 @@
+<html xmlns:th="http://www.thymeleaf.org" xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout" layout:decorate="~{layouts/example}">
+
+<th:block layout:fragment="description">
+    <p>Load all records from your database in one request and display them in a read-only Dynamic Matrix. The browser filters, sorts, and paginates the records locally, so these actions send no additional requests.</p>
+</th:block>
+
+<th:block layout:fragment="try">
+    <li>Open <strong>Requests</strong> and expand <code>GET /api/orders</code> to see all the orders loaded in one response.</li>
+    <li>Switch to another data page, sort by <strong>Amount</strong>, then filter by <strong>Country</strong> or search for a customer the search bar. The matrix updates without sending another request.</li>
+    <li>Open <strong>Data</strong> to see how many orders the database holds.</li>
+</th:block>
+
+<th:block layout:fragment="actions">
+    <th:block th:replace="~{examples/partials/records-status :: status}"></th:block>
+</th:block>
+</html>

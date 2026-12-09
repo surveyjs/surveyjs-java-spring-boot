@@ -39,6 +39,7 @@ public class PageController {
     /** The catalog's sections, in order, with their intros and hero icons. */
     private static final List<String[]> SECTIONS = List.of(
             new String[] {"Run Forms", "preview", "SurveyJS Form Library displays forms in the browser. Start with a Java endpoint that saves submitted answers, then add the workflows your application needs."},
+            new String[] {"Work with Records", "table", "Use a Dynamic Matrix in SurveyJS Form Library to display database records. Filter, sort, and paginate records in the browser or on the server, and let users add, edit, and delete records through your Java backend."},
             new String[] {"Analyze Results with Dashboard", "graph", "SurveyJS Dashboard lets users analyze responses with interactive charts in the browser. Your Java backend supplies the saved responses."},
             new String[] {"Edit Forms in Survey Creator", "embed-creator", "Survey Creator lets users build and edit forms in the browser. Your Java backend loads and saves form JSON schemas and checks that users have permission to make changes."},
             new String[] {"Run Server-Side Workflows", "server", "Use a Node.js service alongside your Java application to run SurveyJS workflows: validate responses, check form schemas, generate PDFs, and extract answers from documents."});

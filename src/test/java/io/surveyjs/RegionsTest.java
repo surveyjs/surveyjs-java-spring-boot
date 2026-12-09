@@ -19,44 +19,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RegionsTest {
 
     static final String EXAMPLES = "src/main/java/io/surveyjs/examples/";
+    static final String FILTER_TREE = "src/main/java/io/surveyjs/integration/FilterTree.java";
+
+    static final String RAW_BODY = "Decode the raw body so that empty JSON objects stay objects";
+    /** A JsonNode body, never a DTO: binding to a class would drop the keys it doesn't name and turn {} into null. */
+    static final String DECODE = "JsonNode";
 
     static String region(String file, String id) {
-        Region found = CodePanel.regions(EXAMPLES + file).get(id);
+        String path = file.startsWith("src/") ? file : EXAMPLES + file;
+        Region found = CodePanel.regions(path).get(id);
         assertThat(found).as(file + " has sjs:" + id).isNotNull();
         assertThat(found.end()).as("sjs:" + id + " is closed").isPositive();
         return found.code();
     }
 
+    /** The texts are the reference's DisplayedRegionsTest (the meta prompt's "The comments a test checks"), with this
+     *  platform's code for the reference's part. */
     @Test
     void thePitfallCommentsAreInsideTheRegions() {
         Object[][] pitfalls = {
-            {"SaveResponseController.java", "save-response.server", List.of("JsonNode", "drop unknown keys", "{} stays {}", "1.0 stays 1.0")},
-            {"ResumeProgressController.java", "resume-progress.server", List.of("JsonNode", "{} stays {}")},
-            {"RelationalStorageController.java", "relational-storage.server", List.of("JsonNode", "valueName", "@Transactional")},
-            {"CreatorLoadSaveController.java", "creator-load-save.server", List.of("JsonNode", "{} stays {}", "hasAuthority('edit-forms')")},
-            {"VariablePresetsController.java", "variable-presets.server", List.of("JsonNode", "{} stays {}", "hasAuthority('edit-forms')")},
-            {"ValidateResponseController.java", "validate-response.server", List.of("JsonNode", "fail closed", "exactly {}")},
-            {"LintDefinitionController.java", "lint-definition.server", List.of("keeps {} as {}", "fail closed")},
-            {"StoreFilesController.java", "store-files.server", List.of("files[]", "never the client's Content-Type", "never by the client",
-                    "the whole batch")},
-            {"StoreFilesController.java", "store-files.download", List.of("404, not 403", "nosniff", "sandbox", "check access first")},
-            {"ChoicesFromWebController.java", "choices-from-web.server", List.of("the browser can't call a service without CORS")},
-            {"DashboardController.java", "dashboard.server", List.of("as stored", "ISO 8601 UTC strings compare as dates")},
-            {"ExtractFromPaperController.java", "extract-from-paper.server", List.of("JSON with base64", "logged by status only",
-                    "never the client's Content-Type")},
-            {"ServerPdfController.java", "server-pdf.server", List.of("a 200 alone isn't a PDF", "schema version")},
-            {"LoadDefinitionVariablesDataController.java", "load-definition-variables-data.server", List.of("th:inline", "only the signed-in customer's own claims")},
-            {"FillTogetherRelay.java", "fill-together.server", List.of("real session check", "refused handshake")},
-            {"EditTogetherRelay.java", "edit-together.server", List.of("real session check", "editing together is for editors")},
+            {"SaveResponseController.java", "save-response.server", List.of(RAW_BODY, DECODE)},
+            {"LoadDefinitionVariablesDataController.java", "load-definition-variables-data.server",
+                    List.of("Return an empty JSON object when there are no saved answers", "createObjectNode()")},
+            {"ResumeProgressController.java", "resume-progress.server", List.of(RAW_BODY, DECODE)},
+            {"StoreFilesController.java", "store-files.server", List.of("Use a generated storage key and keep the original filename as metadata")},
+            {"StoreFilesController.java", "store-files.download", List.of("Use the same status for missing and inaccessible files to conceal their existence",
+                    "NOT_FOUND", "nosniff", "sandbox")},
+            {"RelationalStorageController.java", "relational-storage.server", List.of(RAW_BODY, DECODE)},
+            {"DashboardController.java", "dashboard.server", List.of("Reuse the stored JSON text when returning answers alone")},
+            {"CreatorLoadSaveController.java", "creator-load-save.server", List.of(RAW_BODY, DECODE)},
+            {"VariablePresetsController.java", "variable-presets.server", List.of(RAW_BODY, DECODE)},
+            {"ValidateResponseController.java", "validate-response.server", List.of(RAW_BODY, DECODE,
+                    "An empty JSON object is the validator's success result")},
+            {"LintDefinitionController.java", "lint-definition.server", List.of(RAW_BODY, DECODE)},
+            {"RecordsQueryController.java", "records-query.server", List.of("Use the order ID to break ties",
+                    "Count all matching orders before taking a page")},
+            {FILTER_TREE, "records-query.filter", List.of("Include null values in negated comparisons",
+                    "Apply trimmed, case-insensitive text equality")},
+            {"RecordsEditController.java", "records-edit.server", List.of("Return the saved order so that the matrix can use its assigned ID",
+                    "Update only the fields sent by the client")},
         };
         for (Object[] pitfall : pitfalls) {
             String code = region((String) pitfall[0], (String) pitfall[1]);
             @SuppressWarnings("unchecked")
             List<String> comments = (List<String>) pitfall[2];
             for (String comment : comments) {
-                assertThat(code).as("sjs:" + pitfall[1] + " explains: " + comment).contains(comment);
+                assertThat(code).as("sjs:" + pitfall[1] + " lost: " + comment).contains(comment);
             }
         }
+    }
+
+    /** This platform's own: Option A escapes with th:inline, editing is an editor's action, the relational save is one
+     *  transaction, and every value of a filter reaches SQL as a named parameter, with LIKE's own characters escaped. */
+    @Test
+    void theSpringPitfallsAreInTheRegions() {
+        assertThat(region("LoadDefinitionVariablesDataController.java", "load-definition-variables-data.server")).contains("th:inline");
+        assertThat(region("CreatorLoadSaveController.java", "creator-load-save.server")).contains("hasAuthority('edit-forms')");
+        assertThat(region("VariablePresetsController.java", "variable-presets.server")).contains("hasAuthority('edit-forms')");
+        assertThat(region("RelationalStorageController.java", "relational-storage.server")).contains("@Transactional");
+        assertThat(region(FILTER_TREE, "records-query.filter")).contains("bind.apply(").contains("ESCAPE '!'");
     }
 
     @Test

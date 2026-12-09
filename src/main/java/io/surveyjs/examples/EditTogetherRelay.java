@@ -53,17 +53,15 @@ public class EditTogetherRelay extends TextWebSocketHandler implements Handshake
     }
 
     // #region sjs:edit-together.server
-    // The same kind of relay as Fill Forms Together, keeping an append-only log instead of a value map:
-    // Creator records must be replayed in order. It runs in this app's process, on its port.
+    // Keep edits in order so that new participants can replay them
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler handler,
                                    Map<String, Object> attributes) {
         String formId = request.getURI().getPath().substring("/ws/forms/".length());
-        // Spring Security's filter chain ran on the upgrade request: the demo_user cookie stands in for your real session check
         User user = request.getPrincipal() instanceof Authentication auth && auth.getPrincipal() instanceof User u ? u : null;
         String roomKey = roomKeys.forId(formId);
-        if (!FORM_ID.matcher(formId).matches() || user == null || !user.editor() || roomKey == null) {   // like saving, editing together is for editors
-            response.setStatusCode(HttpStatus.FORBIDDEN);   // the browser sees a refused handshake
+        if (!FORM_ID.matcher(formId).matches() || user == null || !user.editor() || roomKey == null) {
+            response.setStatusCode(HttpStatus.FORBIDDEN);
             return false;
         }
         attributes.putAll(Map.of("user", user, "formId", formId, "roomKey", roomKey));
@@ -73,12 +71,13 @@ public class EditTogetherRelay extends TextWebSocketHandler implements Handshake
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         User user = (User) session.getAttributes().get("user");
-        EditRoom room = rooms.join(roomKey(session), () -> savedDefinition((String) session.getAttributes().get("formId")));   // seed = the saved definition
+        EditRoom room = rooms.join(roomKey(session), () -> savedDefinition((String) session.getAttributes().get("formId")));
         room.lock().lock();
         try {
             Participant client = room.add(session, Participant.displayName(session, user.name()));
+            // Initialize the editor before sending presence updates
             client.send(Participant.message("type", "init", "clientId", client.id(), "colorIndex", client.slot(), "color", room.color(client),
-                    "seed", room.seed(), "log", room.log()));   // init first
+                    "seed", room.seed(), "log", room.log()));
             List<Map<String, Object>> peers = room.roster(client);
             if (!peers.isEmpty()) {
                 client.send(Participant.message("type", "presence-sync", "peers", peers));
@@ -90,12 +89,13 @@ public class EditTogetherRelay extends TextWebSocketHandler implements Handshake
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage text) {
-        JsonNode message = parse(text.getPayload());   // records stay opaque: {} is relayed as {}
+        // Preserve empty JSON objects when forwarding messages
+        JsonNode message = parse(text.getPayload());
         EditRoom room = rooms.room(roomKey(session));
         Participant client = Participant.of(session);
         switch (message.path("type").asString("")) {
             case "append" -> {
-                if (message.hasNonNull("payload")) {   // append, then fan out
+                if (message.hasNonNull("payload")) {
                     room.append(client, message.get("payload"));
                 }
             }
@@ -104,13 +104,14 @@ public class EditTogetherRelay extends TextWebSocketHandler implements Handshake
                     room.presence(client, message.get("state"));
                 }
             }
-            default -> { }   // unknown types: ignore
+            default -> { }
         }
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        rooms.leave(roomKey(session), Participant.of(session));   // presence-leave to the others; the log lives until the room empties
+        // Give participants a short window to reconnect before discarding the empty room
+        rooms.leave(roomKey(session), Participant.of(session));
     }
     // #endregion
 

@@ -9,6 +9,7 @@ import io.surveyjs.config.ConditionalOnSwitch;
 import io.surveyjs.config.SurveyJsProperties;
 import io.surveyjs.demo.AiLimitInterceptor;
 import io.surveyjs.demo.CacheHeaderAdvice;
+import io.surveyjs.demo.DemoFailWriteInterceptor;
 import io.surveyjs.demo.PageUserInterceptor;
 import io.surveyjs.demo.SandboxDataSource;
 import io.surveyjs.demo.SandboxFilter;
@@ -63,6 +64,8 @@ public class WebConfig implements WebMvcConfigurer {
         // Demo only: each example page signs in as its own user, and the countries list says where it came from
         registry.addInterceptor(pageUser).addPathPatterns("/examples/**", "/claim");
         registry.addInterceptor(cacheHeader).addPathPatterns("/api/countries");
+        // Demo only: records-edit's "Fail the next write" (X-Demo-Fail), in every mode
+        registry.addInterceptor(new DemoFailWriteInterceptor()).addPathPatterns("/api/orders", "/api/orders/*");
         if (settings.demoMode()) {
             // Demo only: the hosted demo's 5 MB upload cap and 20 AI calls per visitor per day
             registry.addInterceptor(new UploadLimitInterceptor()).addPathPatterns("/api/files", "/api/work-orders/extract");

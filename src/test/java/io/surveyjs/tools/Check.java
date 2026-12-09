@@ -22,24 +22,28 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code ./mvnw -q test-compile exec:java@check [-Dexec.args=--complete]}: does this repo still match the integration
- * docs (server-integration-v4)?
+ * docs (server-integration-v5)?
  *
  * <p>The manifest's files and regions, the region rules (no nesting, short, no plumbing in server regions), shared/
  * against its SHA256SUMS, the SurveyJS pins against shared/surveyjs-version.json, the service revision against
  * docker-compose.yml, the pom's dependencies, and the README's docs links. With --complete (CI, the end of a run) all
- * 18 examples must be in the manifest. It throws on any finding, so Maven ends with exit code 1.
+ * 21 examples must be in the manifest. It throws on any finding, so Maven ends with exit code 1.
  */
 public final class Check {
 
     static final List<String> STEPS = List.of("save-response", "load-definition-variables-data", "resume-progress", "store-files",
-            "choices-from-web", "async-functions", "relational-storage", "fill-together", "dashboard", "creator-load-save",
+            "choices-from-web", "async-functions", "relational-storage", "fill-together", "records-load", "records-query", "records-edit", "dashboard", "creator-load-save",
             "creator-uploads", "ai-translation", "variable-presets", "edit-together", "validate-response", "lint-definition",
             "server-pdf", "extract-from-paper");
-    static final List<String> REGION_SOURCES = List.of("src/main/java/io/surveyjs/examples", "src/main/java/io/surveyjs/relay", "shared/client");
+    static final List<String> REGION_SOURCES = List.of("src/main/java/io/surveyjs/examples", "src/main/java/io/surveyjs/relay",
+            "src/main/java/io/surveyjs/integration", "shared/client");
     static final Set<String> RELAY_FILES = Set.of("src/main/java/io/surveyjs/examples/FillTogetherRelay.java",
             "src/main/java/io/surveyjs/examples/EditTogetherRelay.java");
     static final int MAX_REGION_LINES = 24;
     static final int MAX_RELAY_REGION_LINES = 60;
+    static final String FILTER_FILE = "src/main/java/io/surveyjs/integration/FilterTree.java";
+    /** records-query.filter: the filter tree as SQL, the one long server region. */
+    static final int MAX_FILTER_REGION_LINES = 59;
     static final String DOCS = "https://surveyjs.io/documentation/backend-integration-java-spring-boot";
     /** This platform's plumbing: a server region calls integration/ or storage/ for these instead of showing them. */
     static final List<String> PLUMBING = List.of("GeneratedKeyHolder", "KeyHolder", "writeValueAsString", "ResourceAccessException",
@@ -73,8 +77,8 @@ public final class Check {
 
         // ---- shared/: CONTRACT, UPSTREAM and the hashes (shared/ is a copy: fixes go to surveyjs-php-laravel)
         String contract = Files.isRegularFile(Path.of("shared/CONTRACT")) ? read("shared/CONTRACT").strip() : "";
-        if (!contract.equals("server-integration-v4")) {
-            errors.add("shared/CONTRACT must read server-integration-v4, found \"" + contract + "\"");
+        if (!contract.equals("server-integration-v5")) {
+            errors.add("shared/CONTRACT must read server-integration-v5, found \"" + contract + "\"");
         }
         String upstream = Files.isRegularFile(Path.of("shared/UPSTREAM")) ? read("shared/UPSTREAM").strip() : "";
         if (!upstream.matches("surveyjs/surveyjs-php-laravel@[0-9a-f]{7,40}")) {
@@ -105,6 +109,9 @@ public final class Check {
 
         // ---- versions: the manifest, shared/surveyjs-version.json and package.json pin the same SurveyJS
         JsonNode manifest = manifest();
+        if (!manifest.path("contract").asString("").equals(contract)) {
+            errors.add("contract in the manifest is " + manifest.path("contract") + ", shared/CONTRACT says " + contract);
+        }
         JsonMapper json = JsonMapper.shared();
         String version = json.readTree(read("shared/surveyjs-version.json")).get("version").asString();
         if (!manifest.path("surveyjsVersion").asString("").equals(version)) {
@@ -182,7 +189,7 @@ public final class Check {
                 for (CodePanel.Region region : CodePanel.regions(path).values()) {
                     found.computeIfAbsent(region.id(), id -> new ArrayList<>()).add(path);
                     int count = region.end() - region.start() + 1;
-                    int limit = RELAY_FILES.contains(path) ? MAX_RELAY_REGION_LINES : MAX_REGION_LINES;
+                    int limit = RELAY_FILES.contains(path) ? MAX_RELAY_REGION_LINES : path.equals(FILTER_FILE) ? MAX_FILTER_REGION_LINES : MAX_REGION_LINES;
                     if (region.end() > 0 && count > limit) {
                         errors.add("Region sjs:" + region.id() + " in " + path + " has " + count + " lines (at most " + limit + ")");
                     }

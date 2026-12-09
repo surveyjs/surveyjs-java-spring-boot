@@ -59,7 +59,7 @@ public class ExtractFromPaperController {
     public ResponseEntity<byte[]> blankWorkOrder() {
         JsonNode form = workOrder().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown work order form"));
         ServiceAnswer pdf = surveyjs.post("/pdf", Map.of("schema", form), Duration.ofSeconds(60));
-        if (pdf.status() != 200 || !pdf.hasContentType("application/pdf") || !pdf.startsWith("%PDF-")) {   // a 200 alone isn't a PDF
+        if (pdf.status() != 200 || !pdf.hasContentType("application/pdf") || !pdf.startsWith("%PDF-")) {
             throw surveyjs.unexpected("/pdf", pdf);
         }
 
@@ -71,28 +71,28 @@ public class ExtractFromPaperController {
     // #endregion
 
     // #region sjs:extract-from-paper.server
-    // POST /api/work-orders/extract — send the uploaded scan to the SurveyJS service; return a draft response
     @PostMapping(path = "/api/work-orders/extract", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Draft extractWorkOrder(MultipartHttpServletRequest request) throws IOException {
         MultipartFile scan = request.getFile("scan");
-        if (scan == null || scan.getSize() > MAX_BYTES) {   // missing, a text field (not a file), or too large
+        if (scan == null || scan.getSize() > MAX_BYTES) {
             throw scan == null && request.getParameter("scan") == null
                     ? new ResponseStatusException(HttpStatus.BAD_REQUEST, "Upload the scan in a field named \"scan\"")
                     : new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE, "The scan must be a file of 5 MB or less");
         }
-        if (FileType.detect(scan) == null) {   // by the first bytes, never the client's Content-Type
+        if (FileType.detect(scan) == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The file is not a PDF, PNG, JPEG, WebP or GIF document");
         }
+        // Send the schema and the Base64-encoded scan in the service's JSON payload
         ServiceAnswer out = surveyjs.post("/extract", Map.of("schema", workOrder().orElseThrow(), "document", Base64.getEncoder().encodeToString(scan.getBytes())), Duration.ofSeconds(120));
-        JsonNode result = out.json();   // JSON with base64 went out, not multipart; an answer that isn't JSON fails closed
-        if (out.status() == 200 && result != null && result.path("data").isObject()) {   // nothing is saved: a person reviews the draft
+        // Return a draft for the user to review before saving
+        if (out.status() == 200 && out.json() instanceof JsonNode result && result.path("data").isObject()) {
             return new Draft(result.get("data"), result.has("confidence") ? result.get("confidence") : json.createArrayNode(), result.get("uniqueId"));
         }
-        throw switch (out.status() + " " + (result == null ? "" : result.path("error").asString(""))) {
+        throw switch (out.status() + " " + out.error()) {
             case "400 INVALID_DOCUMENT" -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "The file is not a PDF, PNG, JPEG, WebP or GIF document");
             case "503 AI_NOT_CONFIGURED" -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The SurveyJS service has no AI provider configured");
             case "502 EXTRACTION_FAILED" -> new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Could not extract the response from the document");
-            default -> surveyjs.unexpectedExtraction(out);   // fail closed, logged by status only
+            default -> surveyjs.unexpectedExtraction(out);
         };
     }
     // #endregion

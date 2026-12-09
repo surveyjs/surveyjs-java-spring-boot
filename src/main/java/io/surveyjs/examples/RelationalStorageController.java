@@ -29,19 +29,19 @@ public class RelationalStorageController {
     }
 
     // #region sjs:relational-storage.server
-    // POST /api/claims — original JSON first, then the columns you query
     @PostMapping("/api/claims")
     @ResponseStatus(HttpStatus.CREATED)
+    // Save the full response and its queryable columns in one transaction
     @Transactional
     public Map<String, Integer> saveClaim(@RequestBody JsonNode body) {
-        // A JsonNode, not a DTO: the stored answers keep every key, {} and 1.0 as they arrived
+        // Decode the raw body so that empty JSON objects stay objects
         if (!body.hasNonNull("data") || !body.hasNonNull("definitionVersion")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected { data, definitionVersion }");
         }
         JsonNode data = body.get("data");
 
-        int id = storedJson.insertResponse("claim", data, StoredJson.text(body.get("definitionVersion")));   // the original and its version
-        jdbc.sql("INSERT INTO claims (response_id, customer_email, amount) VALUES (?, ?, ?)")   // keys come from valueName
+        int id = storedJson.insertResponse("claim", data, StoredJson.text(body.get("definitionVersion")));
+        jdbc.sql("INSERT INTO claims (response_id, customer_email, amount) VALUES (?, ?, ?)")
                 .params(id, StoredJson.text(data.get("customer_email")), number(data.get("amount"))).update();
 
         return Map.of("id", id);

@@ -7,7 +7,9 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -16,6 +18,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -27,8 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Seeds the tables from {@code shared/seed/*.json}, the files every platform seeds from.
  *
- * <p>Idempotent: an existing database keeps its data and only gains the forms it is missing; the other tables are
- * seeded only when they are empty, in one transaction. It runs at every start, after schema.sql and before the web
+ * <p>Idempotent: an existing database keeps its data and only gains the forms it is missing, and the orders when it
+ * has none; the other tables are seeded only when they are empty, in one transaction. It runs at every start, after schema.sql and before the web
  * server accepts a request ({@code @DependsOnDatabaseInitialization}: a fresh DATA_DIR is ready on the first
  * request), and for each visitor sandbox in demo mode ({@link #seed(DataSource)} on the sandbox's database).
  */
@@ -64,11 +67,43 @@ public class Seeder implements InitializingBean {
                 db.sql("INSERT INTO forms (key, json) VALUES (?, ?)").params(form.getKey(), definition).update();
             }
         }
+        // The orders whenever the table is empty, so a database seeded before Work with Records gets them too
+        if (db.sql("SELECT COUNT(*) FROM orders").query(Integer.class).single() == 0) {
+            seedOrders(database);
+        }
         if (db.sql("SELECT COUNT(*) FROM users").query(Integer.class).single() > 0) {
             return false;
         }
         new TransactionTemplate(new DataSourceTransactionManager(database)).executeWithoutResult(status -> seedRows(db));
         return true;
+    }
+
+    /**
+     * Replaces every order with seed/orders.json, ids included: the first seed, and records-edit's Start over. H2 doesn't
+     * move an identity past the ids an insert names, so the identity restarts after the highest one, and never goes
+     * back: an order added after Start over gets a new id, as SQLite's AUTOINCREMENT gives it on the other platforms.
+     */
+    public void seedOrders(DataSource database) {
+        JdbcClient db = JdbcClient.create(database);
+        JsonNode orders = read("seed/orders.json");
+        long next = Math.max(orders.valueStream().mapToLong(order -> order.get("id").asLong()).max().orElse(0) + 1,
+                db.sql("SELECT identity_base FROM information_schema.columns WHERE table_name = 'orders' AND column_name = 'id'")
+                        .query(Long.class).single());
+        db.sql("ALTER TABLE orders ALTER COLUMN id RESTART WITH " + next).update();   // DDL commits: before the transaction
+        List<Object[]> rows = orders.valueStream().map(order -> Stream.of("id", "customer", "country", "product", "quantity", "amount",
+                "ordered_on", "status", "priority").map(field -> value(order.get(field))).toArray()).toList();
+        new TransactionTemplate(new DataSourceTransactionManager(database)).executeWithoutResult(status -> {
+            JdbcTemplate template = new JdbcTemplate(database);
+            template.update("DELETE FROM orders");
+            template.batchUpdate("INSERT INTO orders (id, customer, country, product, quantity, amount, ordered_on, status, priority)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows);
+        });
+    }
+
+    /** A seed value as JDBC takes it: null, a boolean, a number or a text. */
+    private static Object value(JsonNode value) {
+        return value == null || value.isNull() ? null : value.isBoolean() ? value.asBoolean() : value.isNumber() ? value.numberValue()
+                : value.asString();
     }
 
     private void seedRows(JdbcClient db) {

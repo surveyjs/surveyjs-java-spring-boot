@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -72,6 +73,22 @@ public class StoredJson {
             throw new IllegalArgumentException("Not a document table: " + table);
         }
         jdbc.sql("MERGE INTO " + table + " (key, json) KEY (key) VALUES (?, ?)").params(key, write(document)).update();
+    }
+
+    /**
+     * A request body as JSON, or null when it is missing or isn't JSON. For the endpoints that answer a body they can't
+     * use with their own error, as the reference's json_decode() does, instead of the app's usual "The request body is
+     * not valid JSON" (the Work with Records endpoints).
+     */
+    public static JsonNode jsonOrNull(String body) {
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        try {
+            return JsonMapper.shared().readTree(body);
+        } catch (JacksonException notJson) {
+            return null;
+        }
     }
 
     /** The text of a JSON value, for a text column: a string as is, anything else as JSON, null as null. */

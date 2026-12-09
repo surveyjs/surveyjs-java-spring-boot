@@ -28,14 +28,12 @@ public class CreatorLoadSaveController {
     }
 
     // #region sjs:creator-load-save.server
-    // PUT /api/forms/{id} — store the definition as-is: it's one JSON document
     @PutMapping("/api/forms/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAuthority('edit-forms')")   // editing is an admin action: 403 otherwise
+    @PreAuthorize("hasAuthority('edit-forms')")
     public void saveForm(@PathVariable String id, @RequestBody JsonNode definition) {
-        // A JsonNode, not a DTO: binding to a class would drop the keys it doesn't declare
-        storedJson.put("forms", id, definition);   // stored as it arrived: {} stays {}, 1.0 stays 1.0
-        // 204: the next page load renders the new version
+        // Decode the raw body so that empty JSON objects stay objects
+        storedJson.put("forms", id, definition);
     }
     // #endregion
 }

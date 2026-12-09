@@ -1,23 +1,32 @@
 package io.surveyjs.demo;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+
+import javax.sql.DataSource;
 
 import io.surveyjs.config.SurveyJsProperties;
 import io.surveyjs.integration.TtlCache;
 import io.surveyjs.relay.RoomKey;
 import io.surveyjs.security.User;
+import io.surveyjs.storage.Seeder;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -28,6 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Demo only: GET /demo/stored/{slug}, the Data panel ("What the server stored"). A fixed, whitelisted read per example,
  * never arbitrary SQL. The section names and row fields are the reference's ({@code App\Support\Demo::stored()}): the
  * contract test and the browser tests read them.
+ *
+ * <p>Also records-edit's Start over, POST /demo/orders/reset.
  */
 @RestController
 public class StoredController {
@@ -40,13 +51,18 @@ public class StoredController {
     private final TtlCache cache;
     private final RoomKey roomKey;
     private final SurveyJsProperties settings;
+    private final Seeder seeder;
+    private final DataSource dataSource;
 
-    public StoredController(JdbcClient jdbc, JsonMapper json, TtlCache cache, RoomKey roomKey, SurveyJsProperties settings) {
+    public StoredController(JdbcClient jdbc, JsonMapper json, TtlCache cache, RoomKey roomKey, SurveyJsProperties settings, Seeder seeder,
+                            DataSource dataSource) {
         this.jdbc = jdbc;
         this.json = json;
         this.cache = cache;
         this.roomKey = roomKey;
         this.settings = settings;
+        this.seeder = seeder;
+        this.dataSource = dataSource;
     }
 
     @GetMapping("/demo/stored/{slug}")
@@ -83,6 +99,8 @@ public class StoredController {
                 sections.put("relay room", relayRoom(room, "fill"));
                 sections.put("responses", responses("job-sheet", id, 3, null));
             }
+            case "records-load", "records-query" -> sections.put("orders", jdbc.sql("SELECT COUNT(*) FROM orders").query(Integer.class).single() + " rows");
+            case "records-edit" -> sections.putAll(changedOrders());
             case "dashboard" -> sections.put("responses", jdbc.sql("SELECT COUNT(*) FROM responses WHERE form_id = 'feedback'").query(Integer.class).single());
             case "creator-load-save" -> sections.put("forms", document("forms", key.isEmpty() ? "support" : key));
             case "ai-translation" -> sections.put("forms", document("forms", "support-translations"));
@@ -105,6 +123,66 @@ public class StoredController {
             default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         return sections;
+    }
+
+    /**
+     * records-edit's Start over: the seeded orders again (in demo mode, in the visitor's sandbox). Same-origin only: the
+     * page's fetch sends Sec-Fetch-Site: same-origin, a cross-site form post doesn't. It needs no CSRF token. The refusal
+     * is { error }, as the reference answers it, though the path is outside /api.
+     */
+    @PostMapping("/demo/orders/reset")
+    public ResponseEntity<Map<String, String>> resetOrders(@RequestHeader(name = "Sec-Fetch-Site", required = false) String site) {
+        if (!"same-origin".equals(site)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Start over works from this site's page only"));
+        }
+        seeder.seedOrders(dataSource);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** records-edit: the orders that differ from shared/seed/orders.json, which Start over puts back. */
+    private Map<String, Object> changedOrders() {
+        Map<Integer, JsonNode> seed = new LinkedHashMap<>();
+        try {
+            json.readTree(Files.readString(Path.of("shared", "seed", "orders.json"))).forEach(order -> seed.put(order.get("id").asInt(), order));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<Map<String, Object>> rows = jdbc.sql("SELECT * FROM orders ORDER BY id").query().listOfRows();
+        List<Map<String, Object>> added = new ArrayList<>();
+        List<Map<String, Object>> changed = new ArrayList<>();
+        Set<Integer> ids = new HashSet<>();
+        for (Map<String, Object> row : rows) {
+            int id = ((Number) row.get("id")).intValue();
+            ids.add(id);
+            JsonNode original = seed.get(id);
+            if (original == null) {
+                added.add(row);
+                continue;
+            }
+            List<String> fields = row.keySet().stream().filter(field -> !same(json.valueToTree(row.get(field)), original.get(field))).toList();
+            if (!fields.isEmpty()) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("changed", fields);
+                entry.putAll(row);
+                changed.add(entry);
+            }
+        }
+        Map<String, Object> sections = new LinkedHashMap<>();
+        sections.put("orders", rows.size() + " rows");
+        sections.put("added", added);
+        sections.put("changed", changed);
+        sections.put("removed", seed.keySet().stream().filter(id -> !ids.contains(id)).toList());
+        return sections;
+    }
+
+    /** Two JSON values with the same meaning: 649 and 649.0 are the same amount. */
+    private static boolean same(JsonNode stored, JsonNode seeded) {
+        boolean storedNull = stored == null || stored.isNull();
+        boolean seededNull = seeded == null || seeded.isNull();
+        if (storedNull || seededNull) {
+            return storedNull == seededNull;
+        }
+        return stored.isNumber() && seeded.isNumber() ? stored.decimalValue().compareTo(seeded.decimalValue()) == 0 : stored.equals(seeded);
     }
 
     /** The latest responses (or one, by id), with their data parsed. H2 can't filter inside the JSON text, so the

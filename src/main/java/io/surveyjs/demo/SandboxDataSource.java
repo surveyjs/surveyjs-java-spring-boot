@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
@@ -23,6 +24,7 @@ import io.surveyjs.storage.DatabaseConfig;
 import io.surveyjs.storage.Seeder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
@@ -33,7 +35,8 @@ import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
  *
  * <p>A sandbox is created on first use, once per id: a new H2 file, schema.sql, then {@link Seeder}. That is the H2
  * form of "a private copy of the seeded database" (H2 holds the main database's files open, so they can't be
- * copied). Each sandbox has a small connection pool of its own (three connections); {@link SandboxPruner} shuts its
+ * copied). A sandbox made before a table was added (orders, for Work with Records) is replaced on its first use in
+ * this process, and its visitor starts over. Each sandbox has a small connection pool of its own (three connections); {@link SandboxPruner} shuts its
  * database down and closes the pool before deleting the files.
  */
 public class SandboxDataSource extends AbstractRoutingDataSource implements AutoCloseable {
@@ -104,7 +107,10 @@ public class SandboxDataSource extends AbstractRoutingDataSource implements Auto
         if (pool != null) {
             shutdown(pool);
         }
-        Path folder = folder(id);
+        delete(folder(id));
+    }
+
+    private static void delete(Path folder) throws IOException {
         if (Files.exists(folder)) {
             try (Stream<Path> files = Files.walk(folder)) {
                 for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
@@ -125,11 +131,34 @@ public class SandboxDataSource extends AbstractRoutingDataSource implements Auto
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        HikariDataSource pool = DatabaseConfig.pool(folder.resolve("database"), 3);
-        pool.setMinimumIdle(0);
+        Path databaseFolder = folder.resolve("database");
+        boolean existed = Files.exists(databaseFolder.resolve("surveyjs.mv.db"));
+        HikariDataSource pool = pool(databaseFolder);
+        // A copy made before a table was added (orders, for Work with Records) is replaced: its visitor starts over
+        if (existed && !tables(pool).equals(tables(database))) {
+            shutdown(pool);
+            try {
+                delete(databaseFolder);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            pool = pool(databaseFolder);
+        }
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(pool);
         seeder.getObject().seed(pool);
         return pool;
+    }
+
+    private static HikariDataSource pool(Path databaseFolder) {
+        HikariDataSource pool = DatabaseConfig.pool(databaseFolder, 3);
+        pool.setMinimumIdle(0);
+        return pool;
+    }
+
+    /** The names of a database's tables. */
+    private static Set<String> tables(DataSource database) {
+        return Set.copyOf(JdbcClient.create(database).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+                .query(String.class).list());
     }
 
     private Path folder(String id) {

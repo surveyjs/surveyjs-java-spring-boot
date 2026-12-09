@@ -34,24 +34,24 @@ public class LintDefinitionController {
     }
 
     // #region sjs:lint-definition.server
-    // PUT /api/forms/{id} — lint the definition from Creator before storing it
     @PutMapping("/api/forms/{id}")
     @PreAuthorize("hasAuthority('edit-forms')")
     public ResponseEntity<JsonNode> saveLintedForm(@PathVariable String id, @RequestBody JsonNode definition) {
-        // A JsonNode keeps {} as {} (see Load and Save Form JSON Schemas)
+        // Decode the raw body so that empty JSON objects stay objects
         ServiceAnswer lint = surveyjs.post("/schema", definition, Duration.ofSeconds(10));
-        JsonNode answer = lint.json();   // null when it isn't JSON: fails closed below
+        JsonNode answer = lint.json();
         if (lint.status() == 422 && answer != null && answer.has("errors") && answer.has("warnings")) {
-            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(answer);   // errors: refuse the save, report them as they are
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(answer);
         }
+        // Save when the linter reports a clean result or warnings only
         boolean clean = lint.status() == 200 && answer instanceof ObjectNode found && found.isEmpty();
         boolean warningsOnly = lint.status() == 200 && answer instanceof ObjectNode found && found.size() == 1 && found.has("warnings");
-        if (!clean && !warningsOnly) {   // fail closed: nothing else is a lint result
+        if (!clean && !warningsOnly) {
             throw surveyjs.unexpected("/schema", lint);
         }
 
-        storedJson.put("forms", id, definition);   // stored as it arrived: 1.0 stays 1.0
-        return warningsOnly ? ResponseEntity.ok(answer) : ResponseEntity.noContent().build();   // warnings don't block it
+        storedJson.put("forms", id, definition);
+        return warningsOnly ? ResponseEntity.ok(answer) : ResponseEntity.noContent().build();
     }
     // #endregion
 }
