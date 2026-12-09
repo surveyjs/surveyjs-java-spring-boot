@@ -1,5 +1,8 @@
 package io.surveyjs;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -90,9 +93,15 @@ class RecordsSandboxTest extends TestSupport {
                 .isEqualTo(RecordsTest.SEEDED.get(0).get("quantity").asInt());
     }
 
-    /** A database at sandbox/<sid>/database, as a sandbox made by an earlier version of the app left it. */
-    HikariDataSource sandboxDatabase(String sid) {
-        return DatabaseConfig.pool(settings.sandboxDir().resolve(sid).resolve("database"), 1);
+    /**
+     * A database at sandbox/<sid>/database, as a sandbox made by an earlier version of the app left it, with its
+     * last-used marker: without one, SandboxPruner's first run (at context start) removes it as unused.
+     */
+    HikariDataSource sandboxDatabase(String sid) throws IOException {
+        Path folder = settings.sandboxDir().resolve(sid);
+        Files.createDirectories(folder);
+        Files.createFile(folder.resolve("last-used"));
+        return DatabaseConfig.pool(folder.resolve("database"), 1);
     }
 
     /** H2 SHUTDOWN, then the pool: the app can open the files only once this process has closed them. */
